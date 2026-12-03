@@ -780,12 +780,27 @@
   function editForm(kind, e, i) {
     var food = kind === "food";
     var h = '<div class="edit"><label class="f">Name<input id="edN" value="' + esc(dv("edN", e.name || "")) + '"></label>';
-    if (food) h += '<div class="g4"><label class="f">Protein g<input id="edP" inputmode="decimal" value="' + esc(dv("edP", e.p || "")) + '"></label><label class="f">Carbs g<input id="edC" inputmode="decimal" value="' + esc(dv("edC", e.c || "")) + '"></label><label class="f">Fat g<input id="edF" inputmode="decimal" value="' + esc(dv("edF", e.f || "")) + '"></label><label class="f">Calories<input id="edK" inputmode="numeric" value="' + esc(dv("edK", e.kcal || "")) + '"></label></div>';
+    if (food) h += '<div class="qtyrow"><span>Quantity</span><button data-act="qty" data-v="-0.5" aria-label="Less">−</button><input id="edQ" inputmode="decimal" value="' + esc(String(S.edQ || 1)) + '"><button data-act="qty" data-v="0.5" aria-label="More">+</button><small>Macros and calories change with it</small></div>'
+      + '<div class="g4"><label class="f">Protein g<input id="edP" inputmode="decimal" value="' + esc(dv("edP", e.p || "")) + '"></label><label class="f">Carbs g<input id="edC" inputmode="decimal" value="' + esc(dv("edC", e.c || "")) + '"></label><label class="f">Fat g<input id="edF" inputmode="decimal" value="' + esc(dv("edF", e.f || "")) + '"></label><label class="f">Calories<input id="edK" inputmode="numeric" value="' + esc(dv("edK", e.kcal || "")) + '"></label></div>';
     else h += '<label class="f">Calories burned<input id="edK" inputmode="numeric" value="' + esc(dv("edK", e.kcal || "")) + '"></label>';
     var saved = isSaved(kind, e.name);
     return h + '<div class="btns"><button class="btn pri" style="flex:1" data-act="editsave">Save</button><button class="btn" data-act="favadd" data-k="' + kind + '" data-i="' + i + '"' + (saved ? " disabled" : "") + ">" + ICON.star + (saved ? "Saved" : "Save for later") + '</button><button class="btn ghost" data-act="editcancel">Cancel</button></div></div>';
   }
 
+  // Scale the edit form's macros and calories to a new quantity
+  function setQty(nq) {
+    var old = S.edQ || 1; nq = Math.max(0.5, Math.min(20, Math.round(nq * 2) / 2)); if (nq === old) { var qi = $("#edQ"); if (qi) qi.value = nq; return; }
+    S.edBase = S.edBase || {}; S.edSet = S.edSet || {};
+    ["edP", "edC", "edF", "edK"].forEach(function (id) {
+      var el = $("#" + id); if (!el || el.value === "") return;
+      var v = parseFloat(String(el.value).replace(",", ".")) || 0;
+      var base = S.edSet[id] === el.value && S.edBase[id] != null ? S.edBase[id] : v / old; // one serve, unless the figure was typed in by hand
+      var nv = base * nq;
+      el.value = id === "edK" ? String(Math.round(nv)) : String(Math.round(nv * 10) / 10); S.draft[id] = el.value;
+      S.edBase[id] = base; S.edSet[id] = el.value;
+    });
+    S.edQ = nq; var q = $("#edQ"); if (q) q.value = nq;
+  }
   /* ---------- Saved and recent foods / workouts ---------- */
   function savedList(kind, u) { return ((u && u.saved) || {})[kind] || []; }
   function isSaved(kind, name) { var n = String(name || "").toLowerCase(); return savedList(kind, me()).some(function (x) { return x.name.toLowerCase() === n; }); }
@@ -954,7 +969,7 @@
   function photoNote() { var n = photosLeft(); return n == null ? "" : '<p class="hint pleft' + (n ? "" : " none") + '">' + ICON.camera + (n ? n + " photo" + (n === 1 ? "" : "s") + " left today" : "No photos left today. Describe the meal in words instead.") + "</p>"; }
   function mealBlock() {
     if (!S.claude) return "";
-    if (!canClaude()) return accessBox("Claude meal estimates");
+    if (!canClaude()) return "";
     if (photosLeft() === 0 && S.mealImg) S.mealImg = null; // out of photos: estimate from the words only
     var r = S.meal, h = '<div class="meal">';
     if (r) {
@@ -968,16 +983,38 @@
         + '<div class="g2"><label class="f">Calories to log<input id="mK" inputmode="numeric" value="' + esc(String(dv("mK", t.kcal))) + '"></label><div style="display:flex;align-items:flex-end"><button class="btn pri wide" data-act="mealadd">Add to food</button></div></div>'
         + '<div class="mtot">' + macBar(t.p, t.c, t.f) + macText(t) + "</div>" + tip("food", "Change the calories if it looks off and the macros scale with it.");
     } else {
-      h += '<label class="f">Describe a meal or snap a photo<textarea id="mText" placeholder="e.g. 180 g chicken breast, 120 g cooked rice, 1 tbsp olive oil">' + esc(dv("mText", "")) + "</textarea></label>"
+      h += '<label class="f">' + (S.mealImg ? "Anything to add? (optional)" : "Describe the meal") + '<textarea id="mText" rows="2" placeholder="e.g. 180 g chicken breast, 120 g cooked rice, 1 tbsp olive oil">' + esc(dv("mText", "")) + "</textarea></label>"
         + photoNote()
         + (S.mealImg ? '<div class="mealimg"><img src="' + S.mealImg + '" alt="Meal photo"><button class="x" data-act="mealnoimg" aria-label="Remove photo">×</button></div>' : "")
         + (S.photoBusy ? '<p class="hint pleft">' + ICON.camera + "Processing photo...</p>" : "")
-        + '<div class="btns"><button class="btn" data-act="photo" data-v="cam"' + (S.mealBusy || S.photoBusy || photosLeft() === 0 ? " disabled" : "") + ">" + ICON.camera + "Camera</button>"
-        + '<button class="btn" data-act="photo" data-v="lib"' + (S.mealBusy || S.photoBusy || photosLeft() === 0 ? " disabled" : "") + ">" + ICON.gallery + "Gallery</button></div>"
-        + '<div class="btns"><button class="btn pri" style="flex:1" data-act="meal"' + (S.mealBusy ? " disabled" : "") + ">" + ICON.spark + (S.mealBusy ? "Asking Claude..." : "Estimate with Claude") + "</button></div>"
+        + '<div class="btns"><button class="btn pri" style="flex:1" data-act="meal"' + (S.mealBusy ? " disabled" : "") + ">" + ICON.spark + (S.mealBusy ? "Asking Claude..." : "Estimate with Claude") + '</button><button class="btn ghost" data-act="foodclose" aria-label="Close">×</button></div>'
         + tip("food", "Weights give the best answer. Photos are a rough guess, so check before adding.");
     }
     return h + "</div>";
+  }
+  // Ways to add food: small buttons; the barcode, Claude and type-it panels open only when needed
+  function foodAdd() {
+    var cl = canClaude(), noPh = photosLeft() === 0, busy = S.mealBusy || S.photoBusy, o = S.foodOpen;
+    var btn = function (act, v, ic, lbl, on, dis) { return '<button class="abtn' + (on ? " on" : "") + '" data-act="' + act + '"' + (v ? ' data-v="' + v + '"' : "") + (dis ? " disabled" : "") + ">" + ICON[ic] + "<span>" + lbl + "</span></button>"; };
+    var h = '<div class="addbar">'
+      + (window.FCScan ? btn("scan", "", "barcode", "Barcode", !!S.scan) : "")
+      + (cl ? btn("photo", "cam", "camera", "Camera", false, busy || noPh) + btn("photo", "lib", "gallery", "Gallery", false, busy || noPh) + btn("foodopen", "describe", "spark", "Describe", o === "describe" || !!S.mealImg || !!S.meal) : "")
+      + btn("foodopen", "type", "list", "Type it", o === "type") + "</div>";
+    if (S.claude && !cl) h += accessLine();
+    if (S.scan) h += scanBlock();
+    var mOpen = cl && (S.meal || S.mealImg || S.photoBusy || S.mealBusy || o === "describe");
+    if (cl && noPh && !mOpen) h += photoNote();
+    if (mOpen) h += mealBlock();
+    if (o === "type") h += '<div class="stack fpanel"><label class="f">What (optional)<input id="fName" placeholder="e.g. Lunch, or Day total" value="' + esc(dv("fName", "")) + '"></label>'
+      + '<div class="g4"><label class="f">Protein g<input id="fP" inputmode="decimal" value="' + esc(dv("fP", "")) + '"></label><label class="f">Carbs g<input id="fC" inputmode="decimal" value="' + esc(dv("fC", "")) + '"></label><label class="f">Fat g<input id="fF" inputmode="decimal" value="' + esc(dv("fF", "")) + '"></label><label class="f">Calories<input id="fK" inputmode="numeric" placeholder="' + (FC.macroCal(dv("fP"), dv("fC"), dv("fF")) || "") + '" value="' + esc(dv("fK", "")) + '"></label></div>'
+      + tip("food", "Leave calories blank and it works them out from the macros (4/4/9 per gram).")
+      + '<button class="btn pri wide" data-act="addfood">Add food</button></div>';
+    return h;
+  }
+  function fmt1(n) { return String(Math.round(n * 10) / 10); }
+  function accessLine() {
+    var a = S.acc || {};
+    return '<p class="hint accline">' + ICON.spark + (a.req ? "Claude access requested. Waiting for " + esc(a.ownerName || "the owner") + "." : 'Claude estimates need access from ' + esc(a.ownerName || "the owner") + '. <button class="lnk" data-act="reqaccess">Request access</button>') + "</p>";
   }
   // Shrink the photo on the phone before sending: smaller upload, lower cost (about 1,200 image tokens).
   function shrinkPhoto(file) {
@@ -1024,15 +1061,11 @@
     h += food.length ? '<div class="list">' + food.map(function (e, i) {
       if (S.edit && S.edit.kind === "food" && S.edit.i === i) return editForm("food", e, i);
       var m = macText(e);
-      return '<div class="row">' + rowIcon(FOOD_IC[e.src] || "utensils") + '<div class="t tap" data-act="edit" data-k="food" data-i="' + i + '" role="button" tabindex="0"><b>' + esc(e.name || "Food") + "</b>" + (m ? m + macBar(+e.p || 0, +e.c || 0, +e.f || 0) : "<small>Tap to edit</small>") + '</div><span class="k">' + fmt(e.kcal) + '</span><button class="x" data-act="delfood" data-i="' + i + '" aria-label="Remove">×</button></div>';
+      return '<div class="row">' + rowIcon(FOOD_IC[e.src] || "utensils") + '<div class="t tap" data-act="edit" data-k="food" data-i="' + i + '" role="button" tabindex="0"><b>' + esc(e.name || "Food") + (+e.q && +e.q !== 1 ? ' <span class="qx">×' + fmt1(+e.q) + "</span>" : "") + "</b>" + (m ? m + macBar(+e.p || 0, +e.c || 0, +e.f || 0) : "<small>Tap to edit</small>") + '</div><span class="k">' + fmt(e.kcal) + '</span><button class="x" data-act="delfood" data-i="' + i + '" aria-label="Remove">×</button></div>';
     }).join("") + "</div>" : '<p class="empty">Nothing logged yet. Add meals as you go, or one total at the end of the day.</p>';
     h += quickChips("food", u);
-    h += scanBlock();
-    h += mealBlock();
-    h += '<div class="stack"><label class="f">What (optional)<input id="fName" placeholder="e.g. Lunch, or Day total" value="' + esc(dv("fName", "")) + '"></label>'
-      + '<div class="g4"><label class="f">Protein g<input id="fP" inputmode="decimal" value="' + esc(dv("fP", "")) + '"></label><label class="f">Carbs g<input id="fC" inputmode="decimal" value="' + esc(dv("fC", "")) + '"></label><label class="f">Fat g<input id="fF" inputmode="decimal" value="' + esc(dv("fF", "")) + '"></label><label class="f">Calories<input id="fK" inputmode="numeric" placeholder="' + (FC.macroCal(dv("fP"), dv("fC"), dv("fF")) || "") + '" value="' + esc(dv("fK", "")) + '"></label></div>'
-      + tip("food", "Leave calories blank and it works them out from the macros (4/4/9 per gram).")
-      + '<button class="btn pri wide" data-act="addfood">Add food</button></div></div>';
+    h += foodAdd();
+    h += "</div>";
 
     if (d === t) h += ideasCard(u, a, ft);
     h += waterCard(u, day);
@@ -1065,14 +1098,25 @@
     }).join("") + "</div>" : '<p class="empty">Nothing logged ' + (d === today() ? "today" : "this day") + ".</p>";
     return h + quickChips("ex", u);
   }
+  /* Everyday movement (NEAT) is already in the calorie goal, so logging it counts it twice.
+   * Looks for everyday words with no exercise words; the person can still log it. */
+  var NEAT_RX = /\b(office|at work|around (the )?(house|home|office|work|shop|store|warehouse|site|job)|walking around|house ?work|chores|cleaning|vacuum\w*|tidying|cooking|shopping|groceries|errands|standing|on my feet|desk|steps?|step count|commut\w*|walk(ed|ing)? to (work|uni|school|the (bus|train|car|shops?))|walk(ed|ing)? the dog|daily activity|all[- ]day|retail|labou?ring|gardening|playing with)\b/i;
+  var EX_RX = /\b(gym|run|ran|running|jog\w*|hike|hiking|tramp\w*|brisk|power ?walk|workout|training|treadmill|incline|km\/h|cycl\w*|bike|swim\w*|row(ing)?|weights|lift\w*|class|crossfit|hiit|sport|football|rugby|netball|tennis|squash|game|sprint\w*)\b/i;
+  function looksNeat(t) { t = String(t || ""); return NEAT_RX.test(t) && !EX_RX.test(t); }
+  function neatBox() {
+    return '<div class="neatwarn"><b>That sounds like everyday movement</b><p>Walking around work, housework and steps are already counted in your calorie goal. Logging them counts them twice and makes your deficit look bigger than it is. Log deliberate exercise only.</p>'
+      + '<div class="btns"><button class="btn" style="flex:1" data-act="neatno">Don\'t log it</button><button class="btn ghost" style="flex:1" data-act="neatok">Log anyway</button></div></div>';
+  }
   function exLogHtml(mode) {
     var u = me(), h = "";
+    if (S.neatWarn) return neatBox();
     if (mode === "watch") {
-      return '<div class="stack"><label class="f">What was it (optional)<input id="eName" placeholder="e.g. Football training" value="' + esc(dv("eName", "")) + '"></label>'
-        + '<label class="f">Calories from your watch<input id="eK" inputmode="numeric" value="' + esc(dv("eK", "")) + '"></label>'
+      return '<div class="stack"><div class="g2"><label class="f">Workout<input id="eName" placeholder="e.g. Football training" value="' + esc(dv("eName", "")) + '"></label>'
+        + '<label class="f">Calories<input id="eK" inputmode="numeric" value="' + esc(dv("eK", "")) + '"></label></div>'
+        + '<p class="hint">Use the calories from a workout you recorded on your watch, not your all-day active calories (those include everyday movement, which your goal already covers).</p>'
         + '<button class="btn pri wide" data-act="addmanual">' + ICON.check2 + "Add</button></div>";
     }
-    h += '<div class="stack"><label class="f">Describe it<textarea id="eText" placeholder="e.g. 45 min incline walk at 8% and 5.5 km/h, then 20 min swim">' + esc(dv("eText", "")) + "</textarea></label>";
+    h += '<div class="stack"><label class="f">Describe it<textarea id="eText" rows="2" placeholder="e.g. 45 min incline walk at 8% and 5.5 km/h">' + esc(dv("eText", "")) + "</textarea></label>";
     if (S.est) {
       var tot = 0;
       h += '<div class="est"><b>Estimate</b>' + S.est.activities.map(function (x) {
@@ -1083,7 +1127,7 @@
         + '<div class="g2"><label class="f">Calories to log<input id="eK" inputmode="numeric" value="' + esc(dv("eK", tot)) + '"></label><div style="display:flex;align-items:flex-end;gap:8px"><button class="btn pri" style="flex:1" data-act="addest">Log it</button><button class="btn ghost" data-act="clearest" aria-label="Discard">×</button></div></div></div>';
     } else h += '<button class="btn pri wide" data-act="estimate">' + ICON.spark + (canClaude() ? "Estimate with Claude" : "Estimate") + "</button>"
       + (S.claude && !canClaude() ? '<p class="hint">Using the free built-in estimate. ' + (S.acc && S.acc.req ? "Claude access requested." : '<button class="lnk" data-act="reqaccess">Request Claude access</button>') + "</p>" : "")
-      + tip("ex", canClaude() ? "Claude reads what you did and works out the calories. Each estimate uses a small amount of your Claude credit. If Claude can't be reached, the free built-in estimate is used." : "The built-in estimate reads what you did and works out the calories. It's free.");
+      + '<p class="hint">Log deliberate exercise only. Everyday movement, like walking around work, is already in your goal.</p>';
     return h + "</div>";
   }
 
@@ -1276,14 +1320,14 @@
       var p = num("fP"), c = num("fC"), f = num("fF"), k = Math.round(num("fK")) || FC.macroCal(p, c, f);
       if (!k) return toast("Enter calories or macros");
       changeDay(S.date, function (d) { d.food.push({ id: uid(), name: val("fName") || "Food", p: p, c: c, f: f, kcal: k, src: "manual" }); });
-      clearDraft(["fName", "fP", "fC", "fF", "fK"]); renderMe();
+      clearDraft(["fName", "fP", "fC", "fF", "fK"]); S.foodOpen = null; renderMe(); toast("Added " + fmt(k) + " cal");
     },
     scan: function () {
       window.FCScan.open(function (code) {
         toast("Looking up " + code + "...");
         window.FCScan.lookup(code).then(function (p) {
           if (!p) { toast("Not in the food database yet. Type the label figures below."); return; }
-          if (p.noData) { if (p.name) S.draft.fName = p.name; toast("Found it, but no nutrition info is listed. Type the label figures below."); renderMe(); return; }
+          if (p.noData) { if (p.name) S.draft.fName = p.name; S.foodOpen = "type"; toast("Found it, but no nutrition info is listed. Type the label figures below."); renderMe(); return; }
           S.scan = p; delete S.draft.sG; renderMe();
         }).catch(function (e) {
           toast(e instanceof TypeError ? "Couldn't reach the food database. Check your connection." : e.message);
@@ -1313,7 +1357,7 @@
       var m = t.kcal > 0 ? k / t.kcal : 1, r1 = function (x) { return Math.round(x * m * 10) / 10; };
       var mw = Math.round(r.items.reduce(function (sw, i) { return sw + waterFrom(i.grams, i.protein_g, i.carbs_g, i.fat_g); }, 0) * m);
       changeDay(S.date, function (d) { d.food.push({ id: uid(), name: r.name, p: r1(t.p), c: r1(t.c), f: r1(t.f), kcal: k, w: mw, src: "claude", items: r.items.map(function (i) { return i.name + " " + Math.round(i.grams) + " g"; }).join(", ").slice(0, 300) }); });
-      S.meal = null; S.mealImg = null; clearDraft(["mK", "mText"]); renderMe();
+      S.foodOpen = null; S.meal = null; S.mealImg = null; clearDraft(["mK", "mText"]); renderMe();
     },
     scanamt: function (b) { S.draft.sG = b.dataset.v; renderMe(); },
     scanclear: function () { S.scan = null; delete S.draft.sG; renderMe(); },
@@ -1351,7 +1395,7 @@
     info: function (b) { var k = b.dataset.k; S.info[k] = !S.info[k]; render(); },
     edit: function (b) {
       var k = b.dataset.k, i = +b.dataset.i, e = ((getDay(S.me, S.date) || {})[k] || [])[i]; if (!e) return;
-      S.edit = { kind: k, i: i, id: e.id }; clearDraft(["edN", "edP", "edC", "edF", "edK"]); renderMe();
+      S.edit = { kind: k, i: i, id: e.id }; S.edQ = +e.q || 1; S.edBase = {}; S.edSet = {}; clearDraft(["edN", "edP", "edC", "edF", "edK"]); renderMe();
       var el = $("#edN"); if (el) el.focus();
     },
     editcancel: function () { S.edit = null; renderMe(); },
@@ -1362,7 +1406,8 @@
         var p = num("edP"), c = num("edC"), f = num("edF");
         if (!val("edK")) k = FC.macroCal(p, c, f);
         if (!(k > 0)) return toast("Enter calories or macros");
-        changeDay(S.date, function (d) { var e = d.food.filter(function (x) { return x.id === ed.id; })[0] || d.food[ed.i]; if (!e) return; if (e.w && e.kcal && k !== e.kcal) e.w = Math.round(e.w * k / e.kcal); e.name = name || "Food"; e.p = p; e.c = c; e.f = f; e.kcal = k; e.edited = 1; });
+        var q = Math.max(0.5, Math.round((S.edQ || 1) * 2) / 2);
+        changeDay(S.date, function (d) { var e = d.food.filter(function (x) { return x.id === ed.id; })[0] || d.food[ed.i]; if (!e) return; if (e.w && e.kcal && k !== e.kcal) e.w = Math.round(e.w * k / e.kcal); e.name = name || "Food"; e.p = p; e.c = c; e.f = f; e.kcal = k; e.edited = 1; if (q !== 1) e.q = q; else delete e.q; });
       } else {
         if (!(k > 0)) return toast("Enter the calories");
         changeDay(S.date, function (d) { var e = d.ex.filter(function (x) { return x.id === ed.id; })[0] || d.ex[ed.i]; if (!e) return; e.name = name || "Workout"; e.kcal = k; e.edited = 1; });
@@ -1372,10 +1417,12 @@
     favadd: function (b) {
       var k = b.dataset.k, e = ((getDay(S.me, S.date) || {})[k] || [])[+b.dataset.i]; if (!e) return;
       var name = val("edN") || e.name, kc = Math.round(num("edK")) || e.kcal;
-      var item = k === "food" ? { name: name, kcal: kc, p: num("edP"), c: num("edC"), f: num("edF"), w: +e.w || 0 } : { name: name, kcal: kc, note: e.note || "" };
+      var q1 = k === "food" ? (S.edQ || 1) : 1, r1 = function (v) { return Math.round(v / q1 * 10) / 10; };
+      var item = k === "food" ? { name: name, kcal: Math.round(kc / q1), p: r1(num("edP")), c: r1(num("edC")), f: r1(num("edF")), w: Math.round((+e.w || 0) / ((+e.q || 1))) } : { name: name, kcal: kc, note: e.note || "" };
       changeMe(function (u) { u.saved = u.saved || {}; var l = u.saved[k] = (u.saved[k] || []).filter(function (x) { return x.name.toLowerCase() !== name.toLowerCase(); }); l.unshift(item); if (l.length > 40) l.length = 40; });
       toast("Saved. It's in your " + (k === "food" ? "saved foods" : "saved workouts") + " now.");
     },
+    qty: function (b) { setQty((S.edQ || 1) + +b.dataset.v); },
     favedit: function (b) { S.favEdit = S.favEdit === b.dataset.k ? null : b.dataset.k; renderMe(); },
     favdel: function (b) { var k = b.dataset.k, i = +b.dataset.i; changeMe(function (u) { (u.saved[k] || []).splice(i, 1); }); },
     quick: function (b) {
@@ -1398,6 +1445,10 @@
     },
     diary: function () { pullDiary(S.date); },
     gotrain: function () { goTab(2); },
+    neatno: function () { S.neatWarn = null; S.neatOk = null; clearDraft(["eText", "eName", "eK"]); render(); toast("Not logged"); },
+    neatok: function () { var w = S.neatWarn; S.neatWarn = null; if (!w) return; S.neatOk = w.text; render(); var bt = document.querySelector('[data-act="' + w.act + '"]'); if (bt) ACT[w.act](bt); },
+    foodopen: function (b) { var v = b.dataset.v; S.foodOpen = S.foodOpen === v && !(v === "describe" && (S.mealImg || S.meal)) ? null : v; render(); if (S.foodOpen === "type") { var f = $("#fP"); if (f) f.focus(); } },
+    foodclose: function () { S.foodOpen = null; S.mealImg = null; delete S.draft.mText; render(); },
     tutnav: function (b) { var n = S.tut + +b.dataset.v; if (n >= TUT.length) return tutClose(); if (n < 0) return; S.tut = n; renderTut(); },
     tutskip: function () { tutClose(); },
     tutopen: function () { closeSheet(); tutOpen(0); },
@@ -1438,6 +1489,7 @@
     },
     estimate: function (b) {
       var text = val("eText"); if (!text) return toast("Describe the workout first");
+      if (looksNeat(text) && S.neatOk !== text) { S.neatWarn = { act: "estimate", text: text }; return render(); }
       var u = me(), body = bodyOf(u);
       var local = function (why) { S.est = FC.parseWorkout(text); if (why) S.est.assumptions = why + " " + S.est.assumptions; delete S.draft.eK; renderMe(); };
       if (!canClaude()) return local("");
@@ -1463,6 +1515,8 @@
     },
     addmanual: function () {
       var k = Math.round(num("eK")); if (!k) return toast("Enter the calories");
+      var nm0 = val("eName") || val("eText");
+      if (looksNeat(nm0) && S.neatOk !== nm0) { S.neatWarn = { act: "addmanual", text: nm0 }; return render(); }
       var text = val("eText");
       var name = val("eName") || text;
       changeDay(S.date, function (d) { d.ex.push({ id: uid(), name: name ? name.slice(0, 60) : "Workout", kcal: k, desc: text, note: "From watch", src: "manual" }); });
@@ -1571,6 +1625,7 @@
       shrinkPhoto(f).then(function (d) { S.mealImg = d; S.photoBusy = false; inp.value = ""; renderMe(); }, function (er) { S.photoBusy = false; inp.value = ""; renderMe(); toast(er.message); });
       return;
     }
+    if (e.target.id === "edQ") { var qv = parseFloat(String(e.target.value).replace(",", ".")); if (qv > 0) setQty(qv); else e.target.value = S.edQ || 1; return; }
     if (e.target.id === "gWkK") { var wv = Math.round(+e.target.value || 0); if (wv >= 800 && wv <= 8000) { changeMe(function (u) { if (u.wknd) { u.wknd.kcal = wv; delete u.wknd.extra; } }); delete S.draft.gWkK; } else toast("Weekend calories should be between 800 and 8,000"); return; }
     if (e.target.dataset && e.target.dataset.act === "diaryauto") { lsSet(LS.diary, e.target.checked ? "1" : ""); if (e.target.checked) autoDiary(); }
     else if (e.target.tagName === "SELECT" && e.target.id) S.draft[e.target.id] = e.target.value;

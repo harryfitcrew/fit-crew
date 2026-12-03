@@ -324,7 +324,10 @@
     return '<div class="card">' + A.head("flame", "Activity", fmt(kc) + " cal burned")
       + '<div class="datebar sm"><button class="icon" data-act="day" data-v="-1" aria-label="Previous day">' + TI.left + "</button><b>" + esc(A.dayLabel(d)) + '</b><button class="icon" data-act="day" data-v="1" aria-label="Next day"' + (d >= t ? " disabled" : "") + ">" + TI.right + "</button></div>"
       + A.exListHtml(u)
-      + '<button class="btn pri wide" data-tact="lognew" style="margin-top:10px">' + A.ICON.plus + "Log activity</button></div>";
+      + '<div class="addbar">' + [["lognew", "", "run", "Cardio"], ["actopen", "describe", "spark", "Describe"], ["actopen", "watch", "watch", "Watch"]].map(function (x) {
+        return '<button class="abtn' + (x[1] && T.actOpen === x[1] ? " on" : "") + '" data-tact="' + x[0] + '"' + (x[1] ? ' data-v="' + x[1] + '"' : "") + ">" + (x[2] === "run" ? TI.run : A.ICON[x[2]]) + "<span>" + x[3] + "</span></button>";
+      }).join("") + "</div>"
+      + (T.actOpen ? '<div class="actform">' + A.exLogHtml(T.actOpen) + "</div>" : "") + "</div>";
   }
   function sortedRoutines(list) {
     var rank = function (r) { var ds = (r.days || []).map(function (d) { return ORDER.indexOf(d); }).filter(function (i) { return i >= 0; }); return ds.length ? Math.min.apply(null, ds) : 99; };
@@ -373,16 +376,20 @@
     return h + A.tip("pb", "PBs count when you beat your heaviest weight, your best estimated one-rep max, or your most reps on a bodyweight exercise. Your first session with an exercise just sets the starting point. Strongest lifts show estimated one-rep max.") + "</div>";
   }
   function historyCard(u) {
-    var list = liftsOf(u.id, 70).slice(0, 12);
-    var h = '<div class="card">' + A.head("hist", "History", "", "hist");
+    var all = liftsOf(u.id, 70), list = all.slice(0, T.histAll ? 30 : 8);
+    var h = '<div class="card">' + A.head("hist", "History", all.length ? String(all.length) : "", "hist");
     if (!list.length) return h + '<p class="empty">Finished workouts show up here.</p></div>';
-    h += '<div class="list">' + list.map(function (o) {
-      var l = o.l, sets = l.exs.reduce(function (s, e) { return s + e.sets.length; }, 0), open = T.open[l.id];
-      var x = '<div class="row hist" data-tact="hist" data-id="' + l.id + '" role="button"><span class="ricon">' + ((l.pbs || []).length ? TI.trophy : l.exs.every(function (e) { return e.cardio; }) ? TI.run : A.ICON.dumbbell) + '</span><div class="t"><b>' + esc(l.name) + "</b><small>" + esc(A.dayLabel(o.d)) + " · " + fmt(l.min) + " min" + (l.amin != null && sets ? " (" + fmt(l.amin) + " active)" : "") + " · " + (sets ? sets + " set" + (sets === 1 ? "" : "s") : "cardio") + ((l.pbs || []).length ? " · " + l.pbs.length + " PB" + (l.pbs.length > 1 ? "s" : "") : "") + '</small></div><span class="k">' + fmt(l.kcal) + "</span></div>";
+    h += '<div class="hlist">' + list.map(function (o) {
+      var l = o.l, sets = l.exs.reduce(function (s, e) { return s + e.sets.length; }, 0), open = T.open[l.id], pbs = (l.pbs || []).length;
+      var dd = new Date(o.d + "T12:00:00"), dl = o.d === A.today() ? "Today" : DAYS[dd.getDay()] + " " + dd.getDate();
+      var x = '<div class="hrow' + (open ? " open" : "") + '" data-tact="hist" data-id="' + l.id + '" role="button"><span class="hd">' + esc(dl) + '</span><span class="hn"><b>' + esc(l.name) + "</b><small>" + fmt(l.min) + " min · " + (sets ? sets + " sets" : "cardio") + "</small></span>"
+        + (pbs ? '<span class="hpb">' + TI.trophy + pbs + "</span>" : "") + '<span class="k">' + fmt(l.kcal) + "</span></div>";
       if (open) x += '<div class="hdet">' + l.exs.map(function (e) { return "<div><b>" + esc(shortName(e.n || exInfo(e.x).n)) + "</b> " + (e.cardio ? fmt(e.cardio.min) + " min · " + esc(e.cardio.note || "") + " · " + fmt(e.cardio.kcal) + " cal" : e.sets.map(function (s) { return e.t ? setTxt(s[0], s[1], true) : (+s[0] ? kgs(s[0]) + "×" : "") + s[1]; }).join(", ")) + "</div>"; }).join("")
+        + (l.amin != null && sets ? "<div>" + fmt(l.amin) + " active min</div>" : "")
         + '<button class="btn danger sm hdel" data-tact="histdel" data-id="' + l.id + '" data-d="' + o.d + '">' + A.ICON.trash + "Delete workout</button></div>";
       return x;
     }).join("") + "</div>";
+    if (all.length > 8) h += '<button class="lnk hmore" data-tact="histmore">' + (T.histAll ? "Show less" : "Show all " + Math.min(all.length, 30)) + "</button>";
     return h + A.tip("hist", "Tap a workout to see its sets or delete it. Deleting also removes its calories and puts back any PBs it set.") + "</div>";
   }
 
@@ -395,8 +402,7 @@
   }
   function cardioView(u) {
     var m = T.logMode || "cardio", c = T.cardio;
-    var h = '<div class="card">' + A.head("flame", "Log activity", A.dayLabel(A.S.date))
-      + '<div class="seg logseg">' + [["cardio", "Cardio"], ["describe", "Describe it"], ["watch", "Watch"]].map(function (x) { return '<button class="' + (m === x[0] ? "on" : "") + '" data-tact="lmode" data-v="' + x[0] + '">' + x[1] + "</button>"; }).join("") + "</div>";
+    var h = '<div class="card">' + A.head("run", "Log cardio", A.dayLabel(A.S.date));
     if (m !== "cardio") return h + A.exLogHtml(m) + '<button class="btn ghost wide" style="margin-top:8px" data-tact="cancel">Cancel</button></div>';
     h += c.parts.map(function (p, i) {
       return '<div class="ivl"><div class="ivh"><b>' + (c.parts.length > 1 ? "Interval " + (i + 1) : "Machine") + "</b>" + (c.parts.length > 1 ? '<button class="x" data-tact="ivdel" data-i="' + i + '" aria-label="Remove interval">×</button>' : "") + "</div>"
@@ -875,7 +881,7 @@
       : '<button class="lnk rswap" data-tact="pick" data-mode="swap">Change this exercise (this time only)</button>';
     h += noteBox(u, e.x);
     var timed = e.mode === "time";
-    h += '<div class="modesw"><button class="' + (timed ? "" : "on") + '" data-tact="mode" data-v="reps">Reps</button><button class="' + (timed ? "on" : "") + '" data-tact="mode" data-v="time">Time</button></div>';
+    if (isTimedEx(e.x) || timed) h += '<div class="modesw"><button class="' + (timed ? "" : "on") + '" data-tact="mode" data-v="reps">Reps</button><button class="' + (timed ? "on" : "") + '" data-tact="mode" data-v="time">Time</button></div>';
     h += '<div class="lsets">' + e.sets.map(function (s, i) {
       var p = e.prev[i] || e.prev[e.prev.length - 1];
       if (s.done) return '<button class="ls done" data-tact="undo" data-k="' + k + '" data-j="' + i + '"><span class="n">' + TI.check + "</span><b>" + setTxt(s.kg, s.reps, timed) + "</b><small>tap to redo</small></button>";
@@ -1320,6 +1326,8 @@
     noeqdel: function (b) { var id = b.dataset.x; A.changeMe(function (uu) { if (uu.priv && uu.priv.noEquip) uu.priv.noEquip = uu.priv.noEquip.filter(function (x) { return x !== id; }); }); },
     sound: function (b) { var v = b.dataset.v; A.changeMe(function (uu) { uu.sound = v; }); unlockAudio(); setTimeout(function () { beep(v); }, 60); },
     soundtest: function () { unlockAudio(); setTimeout(function () { beep(); }, 60); },
+    histmore: function () { T.histAll = !T.histAll; render(); },
+    actopen: function (b) { var v = b.dataset.v; T.actOpen = T.actOpen === v ? null : v; A.S.est = null; A.S.neatWarn = null; render(); },
     lognew: function () { T.view = "cardio"; T.logMode = "cardio"; T.cardio = { parts: [newPart()], watch: "" }; A.S.edit = null; render(); var p = $("#pTrain"); if (p) p.scrollTop = 0; },
     lmode: function (b) { T.logMode = b.dataset.v; render(); },
     ivadd: function () { var ps = T.cardio.parts, l = ps[ps.length - 1]; ps.push(newPart(l.type, l.eff)); render(); },
@@ -1461,6 +1469,6 @@
     if (T.active) wake(true);
   }
 
-  window.FCTrain = { init: init, render: render, newWorkout: function () { if (T.active) return; ACT.new(); var p = $("#pTrain"); if (p) p.scrollTop = 0; }, soundHtml: function (u) { return soundHtml(u); }, goBack: goBack, noEquipHtml: function (u) { return noEquipHtml(u); }, doneLog: function () { if (T.view === "cardio") { T.view = "home"; T.cardio = null; T.logMode = null; } }, crewHtml: crewHtml, profileHtml: profileHtml, deleteWorkout: deleteWorkout, active: function () { return !!T.active; },
+  window.FCTrain = { init: init, render: render, newWorkout: function () { if (T.active) return; ACT.new(); var p = $("#pTrain"); if (p) p.scrollTop = 0; }, soundHtml: function (u) { return soundHtml(u); }, goBack: goBack, noEquipHtml: function (u) { return noEquipHtml(u); }, doneLog: function () { T.actOpen = null; if (T.view === "cardio") { T.view = "home"; T.cardio = null; T.logMode = null; } }, crewHtml: crewHtml, profileHtml: profileHtml, deleteWorkout: deleteWorkout, active: function () { return !!T.active; },
     _test: { buildPlan: buildPlan, planKcal: planKcal, recSolve: recSolve, altFor: altFor, LEVELS: LEVELS, activeMinutes: activeMinutes, recovery: recovery, e1rm: e1rm, search: search, exInfo: exInfo, suggestion: suggestion, cardioMET: cardioMET, cardioKcal: cardioKcal } };
 })();
